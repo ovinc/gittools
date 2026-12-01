@@ -9,7 +9,7 @@ authors = [
 ]
 description = "Tools to get git version information on files and python modules/packages"
 readme = "README.md"
-requires-python = ">=3.6"
+requires-python = ">=3.8"
 keywords = [
     "git",
     "python",
@@ -26,9 +26,15 @@ classifiers = [
 ]
 dependencies = [
     "gitpython",
-    "importlib-metadata",
+    # "importlib-metadata", # not needed anymore after 3.8
 ]
 dynamic = ["version"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [project.urls]
 Homepage = "https://github.com/ovinc/gittools"

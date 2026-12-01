@@ -5,8 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from warnings import warn
 
-import importlib_metadata
-from importlib_metadata import PackageNotFoundError
+from importlib.metadata import version as _package_version, PackageNotFoundError
 from git import Repo, InvalidGitRepositoryError
 
 # ============================ Custom exceptions =============================
@@ -59,7 +58,7 @@ def _get_version(module):
         name = module.__name__
         if '.' in name:  # e.g. matplotlib.pyplot --> get matplotlib only
             name = name.split('.')[0]
-        version = importlib_metadata.version(name)
+        version = _package_version(name)
     return version
 
 
@@ -166,7 +165,7 @@ def path_status(path='.'):
     Returns
     -------
     dict
-        dictionary with keys 'hash', 'status' (clean/diry), 'tag' (if exists)
+        dictionary with keys 'hash', 'status' (clean/dirty), 'tag' (if exists)
     """
     info = {}
 
@@ -246,7 +245,7 @@ def check_modules(
 
     Parameters
     ----------
-    module : iterable of modules/packages
+    modules : iterable of modules/packages
         modules and/or packages to check for version information
 
     dirty_warning : bool
@@ -328,16 +327,79 @@ def check_modules(
     return info_modules
 
 
-def save_metadata(
-    file,
+def generate_metadata(
     info=None,
-    module=None,
     modules=None,
     dirty_warning=False,
     dirty_ok=False,
     notag_warning=False,
     nogit_ok=False,
     nogit_warning=False,
+):
+    """Generate metadata dict from extra info, current UTC time, and module
+    version info.  Used by save_metadata(); can also be called directly to get
+    the dict (e.g. to store it in another format such as HDF5).
+
+    Parameters
+    ----------
+    info : dict or None
+        misc. info to include in the returned metadata dict.
+
+    modules : iterable of modules/packages or None
+        modules and/or packages to check for version information (must be
+        iterable; save_metadata() accepts a single module via `module=` and
+        makes it iterable).  If None, no module info is added.
+
+    dirty_warning : bool
+        if True, print a warning if some git repos are dirty.
+
+    dirty_ok : bool
+        if False (default), raise an error if module(s) is/are dirty.
+
+    notag_warning : bool
+        if True, print a warning if some modules don't have tags.
+
+    nogit_ok : bool
+        if True, if some modules are not in a git repo, simply use their
+        version number.  If False (default), raise an error.
+
+    nogit_warning : bool
+        if some modules are not in a git repo and nogit_ok is True,
+        print a warning when this happens.
+
+    Returns
+    -------
+    dict
+        metadata dict with 'time (utc)' (str) and, if modules is not None,
+        'code version' ({module name: {'hash', 'status', 'tag'}}).
+    """
+    metadata = info.copy() if info is not None else {}
+    metadata['time (utc)'] = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+
+    # Info on commit hashes of homemade modules used -------------------------
+    if modules is not None:
+        metadata['code version'] = check_modules(
+            modules,
+            dirty_warning=dirty_warning,
+            dirty_ok=dirty_ok,
+            notag_warning=notag_warning,
+            nogit_ok=nogit_ok,
+            nogit_warning=nogit_warning,
+        )
+
+    return metadata
+
+
+def save_metadata(
+    file,
+    info=None,
+    modules=None,
+    dirty_warning=False,
+    dirty_ok=False,
+    notag_warning=False,
+    nogit_ok=False,
+    nogit_warning=False,
+    module=None,
 ):
     """Save metadata (info dict) into json file, and add git commit & time info.
 
@@ -349,8 +411,9 @@ def save_metadata(
     info : dict
         misc. info to save into the json file along module information
 
-    module : python package
-        module or iterable (e.g. list) of modules with git info to save.
+    modules : iterable of modules/packages or None
+        modules and/or packages with git info to save (alternative to the
+        deprecated `module` argument).
 
     dirty_warning : bool
         if True, prints a warning if some git repos are dirty.
@@ -369,6 +432,9 @@ def save_metadata(
         if some modules are not in a git repo and nogit_ok is True,
         print a warning when this happens.
 
+    module : python package [deprecated]
+        module or iterable (e.g. list) of modules with git info to save.
+
     Returns
     -------
     None
@@ -382,19 +448,15 @@ def save_metadata(
         )
         modules = _make_iterable(module)
 
-    metadata = info.copy() if info is not None else {}
-    metadata['time (utc)'] = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
-
-    # Info on commit hashes of homemade modules used -------------------------
-    if modules is not None:
-        metadata['code version'] = check_modules(
-            modules,
-            dirty_warning=dirty_warning,
-            dirty_ok=dirty_ok,
-            notag_warning=notag_warning,
-            nogit_ok=nogit_ok,
-            nogit_warning=nogit_warning,
-        )
+    metadata = generate_metadata(
+        info=info,
+        modules=modules,
+        dirty_warning=dirty_warning,
+        dirty_ok=dirty_ok,
+        notag_warning=notag_warning,
+        nogit_ok=nogit_ok,
+        nogit_warning=nogit_warning,
+    )
 
     # Write to file ----------------------------------------------------------
     # Note: below, the encoding and ensure_ascii options are for signs like °
